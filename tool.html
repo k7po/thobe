@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>إضافة ثوب — أبو يحيى</title>
+<link href="https://fonts.googleapis.com/css2?family=Aref+Ruqaa:wght@700&family=Tajawal:wght@400;500;700&display=swap" rel="stylesheet">
+<script src="qrcode.js"></script>
+<style>
+  * { box-sizing:border-box; }
+  body { margin:0; background:#f4f1ea; color:#1f2a44; font-family:'Tajawal',sans-serif; padding:24px 16px 60px; display:flex; justify-content:center; }
+  main { width:100%; max-width:560px; display:flex; flex-direction:column; gap:18px; }
+  h1 { margin:0; font-size:26px; }
+  .card { background:#fff; border-radius:12px; padding:18px; display:grid; grid-template-columns:1fr 1fr; gap:12px; box-shadow:0 2px 10px rgba(31,42,68,.08); }
+  .full { grid-column:1 / -1; }
+  label { display:flex; flex-direction:column; gap:4px; font-size:14px; color:#5b6275; }
+  input, select, textarea { font:500 16px 'Tajawal',sans-serif; color:#1f2a44; border:1.5px solid #b9bfcc; border-radius:8px; padding:10px; min-height:44px; width:100%; }
+  textarea { min-height:70px; resize:vertical; }
+  button { font:700 17px 'Tajawal',sans-serif; min-height:50px; border-radius:10px; border:0; background:#1f2a44; color:#fff; cursor:pointer; }
+  button.alt { background:#fff; color:#1f2a44; border:2px solid #1f2a44; }
+  pre { margin:0; white-space:pre-wrap; word-break:break-all; direction:ltr; text-align:left; background:#f0eee8; padding:12px; border-radius:8px; font-size:12px; }
+  canvas { width:100%; max-width:300px; justify-self:center; border-radius:6px; box-shadow:0 4px 14px rgba(0,0,0,.15); }
+  .hint { font-size:14px; color:#5b6275; line-height:1.6; margin:0; }
+  .hidden { display:none !important; }
+</style>
+</head>
+<body>
+<main>
+  <h1>إضافة ثوب جديد</h1>
+  <p class="hint">املأ المعلومات، وانسخ السطر الناتج إلى ملف <b>thobes.js</b>، ونزّل تاق الـQR للطباعة. المعلومات تتشفّر بالرمز على جهازك، وما تنرسل لأي مكان.</p>
+
+  <div class="card">
+    <label class="full">رابط الصفحة (بعد ما ترفعها)<input id="base" dir="ltr" placeholder="https://username.github.io/thobe/"></label>
+    <label>رقم الثوب<input id="id" placeholder="07" dir="ltr"></label>
+    <label>الرمز (٦ خانات أو أكثر)<input id="pin" type="password" inputmode="numeric" dir="ltr"></label>
+    <label>النوع<select id="season"><option>صيفي</option><option>شتوي</option></select></label>
+    <label>الاستخدام<select id="usage"><option>مناسبات</option><option>دوام</option><option>يومي</option></select></label>
+    <label>القماش<input id="fabric" placeholder="مثال: قطن ياباني"></label>
+    <label>اللون<input id="color"></label>
+    <label>الطول<input id="length"></label>
+    <label>الكتف<input id="shoulder"></label>
+    <label>الصدر<input id="chest"></label>
+    <label>الكم<input id="sleeve"></label>
+    <label>الرقبة<input id="neck"></label>
+    <label>السعر<input id="price"></label>
+    <label>الخياط<input id="tailor"></label>
+    <label>جوال الخياط<input id="tailorPhone" dir="ltr"></label>
+    <label class="full">تاريخ الخياطة<input id="date" type="date"></label>
+    <label class="full">ملاحظات<textarea id="notes"></textarea></label>
+    <button class="full" id="go" type="button">تجهيز الثوب</button>
+  </div>
+
+  <div class="card hidden" id="out">
+    <p class="hint full">١) انسخ هذا السطر والصقه داخل <b>thobes.js</b> بين القوسين { }:</p>
+    <pre class="full" id="line"></pre>
+    <button class="full alt" id="copy" type="button">نسخ السطر</button>
+    <p class="hint full">٢) تاق الـQR (٣×٤ سم عند الطباعة):</p>
+    <canvas class="full" id="tag" width="708" height="944"></canvas>
+    <button class="full" id="dl" type="button">تنزيل التاق PNG</button>
+  </div>
+</main>
+
+<script>
+  const $ = (x) => document.getElementById(x);
+  const FIELDS = ['season','usage','fabric','color','length','shoulder','chest','sleeve','neck','tailor','tailorPhone','date','price','notes'];
+  try { $('base').value = localStorage.getItem('thobeBase') || ''; } catch (e) {}
+
+  const b64 = (u8) => btoa(String.fromCharCode(...u8));
+  async function encrypt(obj, pin) {
+    const salt = crypto.getRandomValues(new Uint8Array(16));
+    const iv = crypto.getRandomValues(new Uint8Array(12));
+    const base = await crypto.subtle.importKey('raw', new TextEncoder().encode(pin), 'PBKDF2', false, ['deriveKey']);
+    const key = await crypto.subtle.deriveKey({ name:'PBKDF2', salt, iterations:250000, hash:'SHA-256' }, base, { name:'AES-GCM', length:256 }, false, ['encrypt']);
+    const ct = new Uint8Array(await crypto.subtle.encrypt({ name:'AES-GCM', iv }, key, new TextEncoder().encode(JSON.stringify(obj))));
+    return { s:b64(salt), i:b64(iv), c:b64(ct) };
+  }
+
+  async function drawTag(url, id) {
+    await document.fonts.ready;
+    const c = $('tag'), g = c.getContext('2d'), W = c.width, H = c.height;
+    g.fillStyle = '#ecebe6'; g.fillRect(0, 0, W, H);
+    g.strokeStyle = '#1f2a44'; g.lineWidth = 6; g.strokeRect(24, 24, W - 48, H - 48);
+    g.lineWidth = 2; g.strokeRect(42, 42, W - 84, H - 84);
+    g.fillStyle = '#1f2a44'; g.textAlign = 'center'; g.direction = 'rtl';
+    g.font = '700 96px "Aref Ruqaa"'; g.fillText('أبو يحيى', W / 2, 170);
+    const qr = qrcode(0, 'Q'); qr.addData(url); qr.make();
+    const n = qr.getModuleCount(), size = 440, cell = size / n, x0 = (W - size) / 2, y0 = 230;
+    g.fillStyle = '#fff'; g.fillRect(x0 - 24, y0 - 24, size + 48, size + 48);
+    g.fillStyle = '#1f2a44';
+    for (let r = 0; r < n; r++) for (let k = 0; k < n; k++) if (qr.isDark(r, k)) g.fillRect(Math.floor(x0 + k * cell), Math.floor(y0 + r * cell), Math.ceil(cell), Math.ceil(cell));
+    g.font = '700 44px Tajawal'; g.fillText('لقيته؟ امسح الكود', W / 2, 790);
+    g.font = '500 36px Tajawal'; g.fillStyle = '#5b6275'; g.fillText('ثوب رقم ' + id, W / 2, 855);
+  }
+
+  $('go').onclick = async () => {
+    const id = $('id').value.trim(), pin = $('pin').value.trim(), base = $('base').value.trim();
+    if (!id || !base) return alert('اكتب رقم الثوب ورابط الصفحة');
+    if (pin.length < 6) return alert('الرمز لازم يكون ٦ خانات أو أكثر');
+    try { localStorage.setItem('thobeBase', base); } catch (e) {}
+    const data = {}; for (const f of FIELDS) { const v = $(f).value.trim(); if (v) data[f] = v; }
+    const enc = await encrypt(data, pin);
+    $('line').textContent = '  ' + JSON.stringify(id) + ': ' + JSON.stringify(enc) + ',';
+    const url = base.replace(/#.*$/, '').replace(/\/?$/, '/') + '#' + encodeURIComponent(id);
+    await drawTag(url, id);
+    $('out').classList.remove('hidden');
+    $('out').scrollIntoView({ behavior:'smooth' });
+  };
+  $('copy').onclick = () => navigator.clipboard.writeText($('line').textContent).then(() => { $('copy').textContent = 'تم النسخ'; setTimeout(() => $('copy').textContent = 'نسخ السطر', 1500); });
+  $('dl').onclick = () => { const a = document.createElement('a'); a.download = 'qr-tag-' + $('id').value.trim() + '.png'; a.href = $('tag').toDataURL('image/png'); a.click(); };
+</script>
+</body>
+</html>
